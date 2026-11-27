@@ -27,6 +27,11 @@ const app = express();
 const PORT = Number(process.env.PORT || 7854);
 const uploadsPath = path.resolve(__dirname, '../uploads');
 
+if (!process.env.JWT_SECRET) {
+  console.warn('⚠️ JWT_SECRET not found in environment, using fallback secret key.');
+  process.env.JWT_SECRET = 'farmfusion-default-secret-key-render-fallback';
+}
+
 const parseOrigins = (raw) => {
   if (!raw) return [];
   return raw
@@ -60,7 +65,7 @@ const isOriginAllowed = (origin) => {
 
   try {
     const { hostname } = new URL(origin);
-    if (hostname.endsWith('.onrender.com')) return true;
+    if (hostname.endsWith('.onrender.com') || hostname.endsWith('.vercel.app')) return true;
     if (hostname === 'localhost' || hostname === '127.0.0.1') return true;
   } catch {
     // Ignore invalid origin format
@@ -85,7 +90,12 @@ app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use('/uploads', express.static(uploadsPath));
 
-app.get(['/api/health', '/healthz', '/api/ping'], (req, res) => {
+app.get(['/api/health', '/healthz', '/api/ping'], async (req, res) => {
+  try {
+    await ensureInitialized();
+  } catch {
+    // Health check still reports current database state cleanly
+  }
   const dbState = mongoose.connection.readyState;
   const dbStatusMap = {
     0: 'disconnected',
@@ -100,8 +110,17 @@ app.get(['/api/health', '/healthz', '/api/ping'], (req, res) => {
     database: dbStatusMap[dbState] || 'unknown',
     uptime: `${Math.floor(process.uptime())}s`,
     timestamp: new Date().toISOString(),
-    keepAlive: getKeepAliveStats(),
+    keepAlive: process.env.VERCEL ? { enabled: false, reason: 'serverless' } : getKeepAliveStats(),
   });
+});
+
+app.use('/api', async (req, res, next) => {
+  try {
+    await ensureInitialized();
+    next();
+  } catch (error) {
+    res.status(503).json({ message: 'Database connection unavailable', error: error.message });
+  }
 });
 
 app.use('/api/auth', authRoutes);
@@ -120,7 +139,9 @@ const candidateFrontendPaths = [
   path.resolve(process.cwd(), 'dist'),
 ];
 
-const frontendDistPath = candidateFrontendPaths.find((p) => fs.existsSync(path.join(p, 'index.html')));
+const frontendDistPath = process.env.VERCEL
+  ? null
+  : candidateFrontendPaths.find((p) => fs.existsSync(path.join(p, 'index.html')));
 
 if (frontendDistPath) {
   console.log(`Serving frontend static files from: ${frontendDistPath}`);
@@ -184,12 +205,29 @@ const ensureDefaultData = async () => {
   }
 };
 
-const startServer = () => {
-  if (!process.env.JWT_SECRET) {
-    console.warn('⚠️ JWT_SECRET not found in environment, using fallback secret key.');
-    process.env.JWT_SECRET = 'farmfusion-default-secret-key-render-fallback';
-  }
+let initPromise = null;
+let defaultDataSeeded = false;
 
+const ensureInitialized = async () => {
+  if (mongoose.connection.readyState === 1 && defaultDataSeeded) {
+    return;
+  }
+  if (!initPromise) {
+    initPromise = (async () => {
+      await connectDB();
+      if (!defaultDataSeeded) {
+        await ensureDefaultData();
+        defaultDataSeeded = true;
+      }
+    })().catch((err) => {
+      initPromise = null;
+      throw err;
+    });
+  }
+  await initPromise;
+};
+
+const startServer = () => {
   const productionMode = process.env.NODE_ENV === 'production';
   console.log(`FarmFusion mode: ${productionMode ? 'production' : 'development'}`);
 
@@ -204,9 +242,8 @@ const startServer = () => {
   const initDatabase = async (attempt = 1) => {
     try {
       console.log(`[Database] Connecting to MongoDB (attempt ${attempt})...`);
-      await connectDB();
+      await ensureInitialized();
       console.log('✓ [Database] Connected successfully');
-      await ensureDefaultData();
     } catch (error) {
       console.warn(`⚠️ [Database] Connection attempt ${attempt} failed: ${error.message}`);
       const retryDelay = Math.min(attempt * 2000, 10000); // 2s, 4s, 6s... up to 10s
@@ -219,7 +256,7 @@ const startServer = () => {
 };
 
 // Global safety net to prevent unhandled rejections from crashing the process
-process.on('unhandledRejection', (reason, promise) => {
+process.on('unhandledRejection', (reason) => {
   console.warn('⚠️ [Process] Unhandled Promise Rejection:', reason);
 });
 
@@ -227,4 +264,8 @@ process.on('uncaughtException', (error) => {
   console.error('❌ [Process] Uncaught Exception:', error);
 });
 
-startServer();
+if (!process.env.VERCEL) {
+  startServer();
+}
+
+export default app;

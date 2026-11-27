@@ -32,12 +32,7 @@ const imageExtensions = new Map([
   ['image/avif', '.avif'],
 ]);
 const upload = multer({
-  storage: multer.diskStorage({
-    destination: (req, file, callback) => {
-      fs.mkdir(uploadsPath, { recursive: true }, (error) => callback(error, uploadsPath));
-    },
-    filename: (req, file, callback) => callback(null, `${randomUUID()}${imageExtensions.get(file.mimetype) || '.jpg'}`),
-  }),
+  storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
   fileFilter: (req, file, callback) => {
     if (!imageExtensions.has(file.mimetype)) {
@@ -48,8 +43,9 @@ const upload = multer({
   },
 });
 
-const hasValidImageSignature = async (file) => {
-  const bytes = await fs.promises.readFile(file.path);
+const hasValidImageSignature = (file) => {
+  const bytes = file.buffer;
+  if (!bytes || bytes.length < 12) return false;
   if (file.mimetype === 'image/jpeg') return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
   if (file.mimetype === 'image/png') return bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
   if (file.mimetype === 'image/webp') return bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
@@ -205,28 +201,36 @@ router.post('/upload', (req, res, next) => {
   if (!req.file) {
     return res.status(400).json({ message: 'Choose an image to upload' });
   }
-  try {
-    if (!await hasValidImageSignature(req.file)) {
-      await fs.promises.unlink(req.file.path);
-      return res.status(400).json({ message: 'The selected file is not a valid image of the chosen type' });
-    }
-  } catch (error) {
-    await fs.promises.unlink(req.file.path).catch(() => {});
-    return next(error);
+  if (!hasValidImageSignature(req.file)) {
+    return res.status(400).json({ message: 'The selected file is not a valid image of the chosen type' });
   }
+  const dataUri = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
   try {
     if (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET) {
-      const uploadResult = await cloudinary.uploader.upload(req.file.path, {
+      const uploadResult = await cloudinary.uploader.upload(dataUri, {
         folder: 'farmfusion/products',
       });
-      await fs.promises.unlink(req.file.path).catch(() => {});
       return res.status(201).json({ image: uploadResult.secure_url });
     }
   } catch (cloudinaryError) {
-    console.warn('Cloudinary upload failed, falling back to local storage:', cloudinaryError.message);
+    console.warn('Cloudinary upload failed, falling back:', cloudinaryError.message);
   }
 
-  res.status(201).json({ image: `/uploads/products/${req.file.filename}` });
+  if (process.env.VERCEL) {
+    if (req.file.size <= 1.5 * 1024 * 1024) {
+      return res.status(201).json({ image: dataUri });
+    }
+    return res.status(400).json({ message: 'Image is too large without Cloudinary configured. Use an image under 1.5MB or an Image URL.' });
+  }
+
+  try {
+    await fs.promises.mkdir(uploadsPath, { recursive: true });
+    const filename = `${randomUUID()}${imageExtensions.get(req.file.mimetype) || '.jpg'}`;
+    await fs.promises.writeFile(path.join(uploadsPath, filename), req.file.buffer);
+    return res.status(201).json({ image: `/uploads/products/${filename}` });
+  } catch (error) {
+    return next(error);
+  }
 });
 
 router.post('/products', async (req, res) => {

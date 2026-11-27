@@ -37,8 +37,8 @@ const api = axios.create({
   timeout: 15000, // 15-second timeout prevents indefinite hanging
 });
 
-// In-browser keep-alive ping: keeps backend warm every 4.5 minutes while user has page open
-if (typeof window !== 'undefined') {
+// In-browser keep-alive ping: only for Render free-tier deployments
+if (typeof window !== 'undefined' && window.location.hostname.endsWith('.onrender.com')) {
   setInterval(() => {
     if (document.visibilityState === 'visible') {
       api.get('/health').catch(() => {});
