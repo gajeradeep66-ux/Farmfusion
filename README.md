@@ -43,19 +43,6 @@ npm run dev --prefix frontend
 - Website: `http://localhost:5173`
 - API Health: `http://localhost:7854/api/health`
 
-## 🚀 1-Click Deploy to Render (Blueprint)
-
-### Step 1: MongoDB Network Access
-In [MongoDB Atlas](https://cloud.mongodb.com/) > **Network Access** > **IP Access List**:
-- Add IP: `0.0.0.0/0` (Allow Access from Anywhere).
-
-### Step 2: Push to GitHub
-```bash
-git add .
-git commit -m "Deploy to Render"
-git push origin main
-```
-
 ## 🔑 Access & Admin Login
 
 - **Direct Website URL**: `https://farmfusion-nine.vercel.app/`
