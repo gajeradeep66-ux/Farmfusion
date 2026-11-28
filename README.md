@@ -3,13 +3,13 @@
 Online agricultural marketplace for seeds, farming tools, and crop care essentials.
 
 ## 🌐 Live Website & Production URL
-- **Live Application**: [https://farmfusion-api.onrender.com](https://farmfusion-api.onrender.com)
+- **Live Application**: [https://farmfusion-nine.vercel.app/](https://farmfusion-nine.vercel.app/)
 
 ## 📁 Project Structure
 
 - `frontend/` - React 19 + Vite + Tailwind CSS
 - `backend/` - Node.js + Express + MongoDB REST API (serves UI & API)
-- `render.yaml` - 1-Click Unified Full-Stack Blueprint for Render
+- `vercel.json` - 1-Click Unified Full-Stack for vercel
 
 ## 💻 Run Locally
 
@@ -56,19 +56,9 @@ git commit -m "Deploy to Render"
 git push origin main
 ```
 
-### Step 3: Launch Blueprint on Render
-1. Go to [Render Dashboard](https://dashboard.render.com/) > **New +** > **Blueprint**.
-2. Connect your GitHub repository (`Farmfusion`).
-3. Render automatically provisions:
-   - **`farmfusion-api`** (Unified Web Service serving both UI and API)
-4. Enter the prompted variables:
-   - `MONGO_URI`: Your MongoDB connection string
-   - `ADMIN_PASSWORD`: Your admin password
-5. Click **Apply**.
-
 ## 🔑 Access & Admin Login
 
-- **Direct Website URL**: `https://farmfusion-api.onrender.com`
+- **Direct Website URL**: `https://farmfusion-nine.vercel.app/`
 - **Admin Email**: `admin@farmfusion.com`
 - **Admin Password**: Your configured `ADMIN_PASSWORD`
 - **Admin Dashboard**: Sign in at `/login`, then visit `/admin`
